@@ -1,0 +1,103 @@
+﻿@page "/"
+@rendermode InteractiveServer
+@inject SearchApiClient SearchClient
+
+<PageTitle>Hybrid Search</PageTitle>
+
+<h1>Hybrid Search</h1>
+<p>Search across events, products, and documents for Los Angeles data.</p>
+
+<div class="mb-3">
+    <input class="form-control"
+           @bind="Query"
+           placeholder="Try: where can I spend time on Friday in Los Angeles?"
+           autocomplete="off" />
+</div>
+<button class="btn btn-primary" @onclick="SearchAsync" disabled="@IsLoading">Search</button>
+
+@if (IsLoading)
+{
+    <p class="mt-2">Searching...</p>
+}
+
+@if (!string.IsNullOrWhiteSpace(ErrorMessage))
+{
+    <p class="mt-2 text-danger">@ErrorMessage</p>
+}
+
+@if (Parsed is not null)
+{
+    <div class="mt-4">
+        <h5>Query interpretation</h5>
+        <p><b>Intent:</b> @Parsed.Intent</p>
+        <p><b>Rewrite:</b> @Parsed.RewrittenQuery</p>
+        <p><b>Confidence:</b> @Parsed.Confidence.ToString("0.00")</p>
+        <p><b>Filters:</b> @string.Join(", ", Parsed.Filters.Select(kv => $"{kv.Key}={kv.Value}"))</p>
+    </div>
+}
+
+@if (Results.Count > 0)
+{
+    <div class="mt-4">
+        <h5>Results</h5>
+        @foreach (var group in Results.GroupBy(x => x.Type))
+        {
+            <h6 class="mt-3 text-capitalize">@group.Key</h6>
+            @foreach (var item in group)
+            {
+                <div class="card mb-2">
+                    <div class="card-body">
+                        <h6>@item.Title</h6>
+                        <div>@item.Description</div>
+                        @if (!string.IsNullOrWhiteSpace(item.Extra))
+                        {
+                            <div><small>@item.Extra</small></div>
+                        }
+                        @if (!string.IsNullOrWhiteSpace(item.FilePath))
+                        {
+                            <div><a href="@item.FilePath" target="_blank">Open PDF</a></div>
+                        }
+                    </div>
+                </div>
+            }
+        }
+    </div>
+}
+
+@code {
+    private string Query { get; set; } = "where can I spend time on Friday in Los Angeles?";
+    private bool IsLoading { get; set; }
+    private string? ErrorMessage { get; set; }
+    private ParsedQuery? Parsed { get; set; }
+    private List<SearchResultItem> Results { get; set; } = [];
+
+    private async Task SearchAsync()
+    {
+        IsLoading = true;
+        ErrorMessage = null;
+        try
+        {
+            var response = await SearchClient.SearchAsync(Query);
+            if (response is null)
+            {
+                ErrorMessage = "No response from API. Verify backend is running at http://localhost:5006.";
+                Results = [];
+                Parsed = null;
+                return;
+            }
+
+            Parsed = response.Parsed;
+            Results = response.Results.ToList();
+        }
+        catch (Exception ex)
+        {
+            ErrorMessage = $"Search error: {ex.Message}";
+            Results = [];
+            Parsed = null;
+        }
+        finally
+        {
+            IsLoading = false;
+        }
+    }
+}
